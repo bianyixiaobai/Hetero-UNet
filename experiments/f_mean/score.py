@@ -75,7 +75,13 @@ def make_one(data, results, groups, hashes):
     return one
 
 
+def score_case(n, *, data, results, groups, hashes):
+    # A nested closure cannot be pickled by ProcessPoolExecutor.
+    return make_one(data, results, groups, hashes)(n)
+
+
 def main():
+    from functools import partial
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data', required=True, type=Path)
     parser.add_argument('--groups', nargs='+', required=True)
@@ -87,7 +93,7 @@ def main():
     hashes = {(r['group'], r['case']): r['sha256']
               for r in csv.DictReader(open(args.data / 'manifest.csv', encoding='utf-8-sig'))}
     validate()
-    one = make_one(args.data, args.out, args.groups, hashes)
+    one = partial(score_case, data=args.data, results=args.out, groups=args.groups, hashes=hashes)
     with ProcessPoolExecutor(args.workers) as ex:
         list(ex.map(one, range(1, args.cases + 1)))
     print('FINISHED')

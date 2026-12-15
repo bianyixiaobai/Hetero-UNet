@@ -93,13 +93,22 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    images = sorted(args.images.glob('*.nii.gz'))
-    assert len(images) == args.cases, (len(images), args.cases)
+    images = sorted(args.images.glob('*_0000.nii.gz'))
+    assert len(images) == args.cases == len(list(args.images.glob('*.nii.gz'))), (len(images), args.cases)
     cases = []
     for image in images:
-        gt = args.gt / image.name
+        case_id = image.name[:-len('_0000.nii.gz')]
+        gt = args.gt / (case_id + '.nii.gz')
         assert gt.is_file(), gt
-        cases.append({'id': image.name[:-7], 'image': str(image), 'gt': str(gt)})
+        cases.append({'id': case_id, 'image': str(image), 'gt': str(gt)})
+
+    scripts = {'DSC': args.eval_code / 'abdomen_DSC_Eval.py',
+               'NSD': args.eval_code / 'nsd_parallel.py'}
+    if not scripts['NSD'].is_file():
+        scripts['NSD'] = Path(__file__).resolve().parents[2] / 'evaluation' / 'nsd_parallel.py'
+    for script in scripts.values():
+        if not script.is_file():
+            raise FileNotFoundError(script)
 
     env = os.environ.copy()
     env.update(OMP_NUM_THREADS='1', MKL_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1',
@@ -120,9 +129,9 @@ def main():
                'macro_definition': 'mean over the same 50 cases and 13 equally weighted organs'}
     metric_env = env.copy()
     metric_env['PYTHONPATH'] = str(args.eval_code) + os.pathsep + env.get('PYTHONPATH', '')
-    for metric, script in [('DSC', 'abdomen_DSC_Eval.py'), ('NSD', 'nsd_parallel.py')]:
+    for metric, script in scripts.items():
         csv_path = args.out / (args.group + '_' + metric + '.csv')
-        command = [sys.executable, str(args.eval_code / script),
+        command = [sys.executable, str(script),
                    '--gt_path', str(args.gt), '--seg_path', str(predictions),
                    '--save_path', str(csv_path)]
         if metric == 'NSD':
